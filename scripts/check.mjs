@@ -279,23 +279,28 @@ function stripCode(text) {
   const kept = []
   let fence = null
   for (const line of text.split('\n')) {
-    const m = /^[ \t]*(`{3,}|~{3,})/.exec(line)
+    // CommonMark：围栏缩进 ≤3 空格；闭合围栏不允许带 info string，且长度不短于开启围栏。
+    // 示例文件里 4 空格缩进的 ```bash 属于「围栏内的内容」，不能当围栏边界（否则整块被过早切断/漏掉）。
+    const open = /^ {0,3}(`{3,}|~{3,})([^`]*)\r?$/.exec(line)
     if (fence) {
-      if (m && m[1][0] === fence.ch && m[1].length >= fence.n && /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.test(line)) fence = null
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
+      if (close && close[1][0] === fence.ch && close[1].length >= fence.n) fence = null
       continue
     }
-    if (m) { fence = { ch: m[1][0], n: m[1].length }; continue }
+    if (open) { fence = { ch: open[1][0], n: open[1].length }; continue }
     kept.push(line)
   }
-  return kept.join('\n').replace(/`[^`\n]*`/g, '')
+  // 未闭合的围栏会把文件剩余部分整段吞掉（断链就此静默逃检）——必须喊出来，不能默默算过。
+  return { body: kept.join('\n').replace(/`[^`\n]*`/g, ''), unclosed: fence !== null }
 }
 let linkChecked = 0
 let linkFiles = 0
 const brokenLinks = []
 for (const file of walk(skillsDir)) {
   if (extname(file) !== '.md') continue
-  const text = stripCode(readFileSync(file, 'utf8'))
   const rel = file.slice(root.length + 1).split('\\').join('/')
+  const { body: text, unclosed } = stripCode(readFileSync(file, 'utf8'))
+  if (unclosed) warn(`${rel}: 存在未闭合的代码围栏，其后内容未参与链接检查`)
   let found = false
   for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     let target = m[1]
