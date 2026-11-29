@@ -22,7 +22,8 @@
     "type": "git",
     "url": "git+https://github.com/bixianzuose/superpowers-dsh.git"
   },
-  "homepage": "https://github.com/bixianzuose/superpowers-dsh#readme",  "license": "MIT",
+  "homepage": "https://github.com/bixianzuose/superpowers-dsh#readme",
+  "license": "MIT",
   "keywords": [
     "dsh",
     "deepseek-harness",

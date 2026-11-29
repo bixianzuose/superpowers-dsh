@@ -284,17 +284,27 @@ bash needed) emitting `hookSpecificOutput.additionalContext`.
 The repo carries its own maintenance loop, triggered weekly by a local scheduled
 task (or run by hand):
 
-- `scripts/check.mjs` — dependency-free self-check: skill tree integrity,
-  leftover namespace prefixes, merge markers, hook executability, package
-  manifest, version/release-artifact consistency, the skills baseline stated in
-  the package description, script-list coverage, skill-script syntax, stray
-  control characters, `SKILL.md` link integrity, and the provider contract
-  regression test. Run it before and after any
-  change; exit code 0 is the bar, and the maintenance task uses it as its TDD
-  entry point.
+- `scripts/check.mjs` — dependency-free self-check (18 assertions): skill tree
+  integrity, README skill-table coverage (both languages), single-line-only
+  frontmatter scalars, leftover namespace prefixes, merge markers, hook
+  executability, package manifest, version/release-artifact consistency, the
+  skills baseline stated in the package description, canonical `package.json`
+  formatting, script-list coverage, skill-script syntax, stray control
+  characters, link integrity across every Markdown file under `skills/`
+  (fenced code blocks and inline code spans are stripped first), and the
+  provider contract regression test. Run it before and after any change; exit
+  code 0 is the bar, and the maintenance task uses it as its TDD entry point.
 - `test/provider.test.mjs` — provider contract regression test (`node:test`, no
   dependencies): `list()` must cost frontmatter bytes rather than skill-body
   bytes, and `get()` must return the full body plus a directory resource base.
+- `test/check-assertions.test.mjs` — regression test for the self-check itself:
+  it copies the whole tree into a temp dir, applies one realistic breakage
+  (dangling link, multi-line frontmatter, a skill missing from a README, squashed
+  `package.json` lines), and asserts `check.mjs` fails and names that spot; a
+  pristine copy must pass, so the assertions cannot degenerate into a
+  false-positive machine. Run it by hand (`node test/check-assertions.test.mjs`);
+  do not wire it into `check.mjs` — it copies the tree and runs the check itself,
+  so wiring it in would recurse.
 - `.maintenance/weekly-task.md` — the maintenance handbook, the executing
   agent's only source of truth: check → handle PRs/issues → fix bugs → align
   with upstream → write a report.

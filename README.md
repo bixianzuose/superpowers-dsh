@@ -232,9 +232,10 @@ dsh plugin --profile <你的 profile> add @deepseek-ai/dsh-hooks-claude-code@0.2
 
 本仓库自带一套自维护流程，每周由本机计划任务触发一次，也可以手动跑：
 
-- `scripts/check.mjs` —— 零依赖自检：技能树完整性、命名空间前缀残留、冲突标记、hook 可执行性、包清单、版本与发布产物一致性、包描述里的技能基线、脚本清单覆盖率、技能脚本语法、文本控制字符、`SKILL.md` 链接完整性、提供者契约回归测试。
+- `scripts/check.mjs` —— 零依赖自检（18 项）：技能树完整性、README 技能表覆盖（双语各一遍）、frontmatter 只含单行标量、命名空间前缀残留、冲突标记、hook 可执行性、包清单、版本与发布产物一致性、包描述里的技能基线、`package.json` 规范化排版、脚本清单覆盖率、技能脚本语法、文本控制字符、`skills/` 下全部 Markdown 的链接完整性（剥掉围栏代码块与行内 code 后再扫）、提供者契约回归测试。
   改动前后都该跑，退出码 0 才算过（维护任务把它当作 TDD 的测试入口）。
 - `test/provider.test.mjs` —— 提供者契约回归测试（`node:test`，无依赖）：`list()` 必须按 frontmatter 大小计费而不是技能正文大小，`get()` 必须返回完整正文与目录资源基。
+- `test/check-assertions.test.mjs` —— 自检自身的回归测试：把整棵树复制到临时目录、施加一处真实会发生的坏改动（断链、多行 frontmatter、README 漏登记技能、`package.json` 挤行），断言 `check.mjs` 必须失败并指向那一处；并用「干净副本必须通过」当对照，防止断言退化成误报机器。手动跑：`node test/check-assertions.test.mjs`——**不要挂进 check.mjs**，它自己会复制整树再跑 check，挂进去就递归了。
 - `.maintenance/weekly-task.md` —— 维护手册，执行 agent 的唯一依据：体检 → 处理 PR/issue → 修 bug → 与上游对齐 → 出报告。
 - `.maintenance/state.md` —— 上游对齐基线（当前 v7.0.2），维护任务据此判断有没有增量。
 - `scripts/weekly-maintenance.ps1` —— 驱动脚本，用 headless dsh 跑维护手册；日志落 `.maintenance/logs/`（已 gitignore），

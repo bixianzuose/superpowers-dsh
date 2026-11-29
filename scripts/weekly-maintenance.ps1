@@ -39,7 +39,7 @@ if (-not (Test-Path $npx)) {
 if (-not (Test-Path $npx)) { Log 'npx not found; aborting'; exit 127 }
 Log ("npx=" + $npx)
 
-$prompt = '按 .maintenance/weekly-task.md 执行本周仓库维护。先读该文件，然后从第 1 步走到第 7 步。所有改动走分支 + PR，不要 push main，不要自动发 Release。结束时打印报告路径与最后那行总结。'
+$prompt = '按 .maintenance/weekly-task.md 执行本周仓库维护。先读该文件，然后从第 1 步走到第 7 步。所有改动走分支 + PR，不要 push main，要不要发版按 .maintenance/weekly-task.md 第 5 步自行判断；一旦打了 tag 就必须发 Release（打 tag 不发 Release 算本轮失败）。结束时打印报告路径与最后那行总结。'
 if ($Probe) { $prompt = '只回复两个字：链路' }
 
 # 无人值守：凭据不可用时要快速失败，绝不弹交互窗口挂住

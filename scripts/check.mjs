@@ -41,6 +41,33 @@ for (const d of dirs) {
 }
 ok(`技能树：${dirs.length} 个技能，frontmatter 齐备`)
 
+// ---- 1b. README 技能表覆盖 ----
+// 上游新增/改名技能时，state.md 的重放规则要求「新技能补进 README」——没有断言就会漏。
+// 两份 README 各自独立校验（英文版不是中文版的镜像，历史上漂过）。
+for (const readme of ['README.md', 'README.en.md']) {
+  const file = join(root, readme)
+  if (!existsSync(file)) { bad(`${readme} 缺失`); continue }
+  const text = readFileSync(file, 'utf8')
+  const undocumented = dirs.filter((d) => !text.includes(`\`${d}\``))
+  if (undocumented.length) bad(`${readme} 未登记技能：${undocumented.join(', ')}`)
+  else ok(`README 覆盖：${readme} 登记全部 ${dirs.length} 个技能`)
+}
+
+// ---- 1c. frontmatter 只允许单行标量 ----
+// lib/index.js 的 parseFrontmatter 只认 `key: value` 单行形式（/^([A-Za-z][\w-]*):\s*(.*)$/），
+// 遇到 YAML 块标量（`description: |` / `>`）会把 "|" 当成值 ⇒ 技能描述在提供者列表里变成一根竖线。
+// 上游随时可能改用块标量，必须在同步时当场发现，而不是让它静默坏掉。
+const blockScalars = []
+for (const d of dirs) {
+  const file = join(skillsDir, d, 'SKILL.md')
+  if (!existsSync(file)) continue
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1]
+  if (!front) continue
+  for (const m of front.matchAll(/^([A-Za-z][\w-]*):[ \t]*([|>][+-]?)[ \t]*$/gm)) blockScalars.push(`${d}: ${m[1]}: ${m[2]}`)
+}
+if (blockScalars.length) bad(`frontmatter 使用块标量/多行值，提供者解析器只支持单行标量（会静默把 "|" 当值）：${blockScalars.join('; ')}`)
+else ok('frontmatter 字段：全部单行标量（与 lib/ 解析器契约一致）')
+
 // ---- 2. 不变量：无命名空间前缀 / 无冲突标记 ----
 const scoped = ['skills', 'hooks']
 let prefixHits = 0
@@ -114,6 +141,17 @@ if (existsSync(stateFile)) {
   else if (!descBaseline) bad('package.json description 未声明技能基线（"skills baseline vX.Y.Z"）')
   else if (descBaseline !== stateBaseline) bad(`package.json description 的技能基线 v${descBaseline} 与 state.md 基线 v${stateBaseline} 不一致`)
   else ok(`包描述基线：description 技能基线 v${descBaseline} 与 state.md 一致`)
+}
+
+// ---- 4b-3. package.json 规范化格式 ----
+// JSON 合法不等于格式健康：2026-11-29 实测第 25 行是两个字段挤在一起的
+// "<homepage>…,  <license>…"，diff 里看不出、review 抓不到，直到有人手改那一块。
+// 规则：文件内容（EOL 归一后）必须等于 JSON.stringify(parsed, null, 2) + 换行。
+{
+  const pkgRaw = readFileSync(join(root, 'package.json'), 'utf8')
+  const canonical = `${JSON.stringify(pkg, null, 2)}\n`
+  if (pkgRaw.replace(/\r\n/g, '\n') !== canonical) bad('package.json 排版不规范（应等于 JSON.stringify(…, null, 2)，常见成因：字段挤在同一行 / 多余缩进）')
+  else ok('package.json：排版规范（2 空格缩进、一行一字段）')
 }
 
 // ---- 4c. 发布产物 ----
@@ -214,8 +252,10 @@ else {
       timeout: 120000,
       env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --no-warnings`.trim() }
     })
-    const passLine = /^# pass (\d+)$/m.exec(out)?.[1]
-    const failLine = /^# fail (\d+)$/m.exec(out)?.[1]
+    // node:test 的 TAP 报告给 "# pass N"，spec 报告给 "ℹ pass N" —— 两种都要认，
+    // 否则数字永远是 undefined，断言就等于没测（只靠退出码兜底）。
+    const passLine = /^(?:#|ℹ)\s*pass (\d+)$/m.exec(out)?.[1]
+    const failLine = /^(?:#|ℹ)\s*fail (\d+)$/m.exec(out)?.[1]
     if (failLine !== undefined && failLine !== '0') bad(`提供者契约测试失败 ${failLine} 项（见 node ${testFile} 输出）`)
     else ok(`提供者契约：list() 有界读取 + get() 正文完整${passLine ? `（${passLine} 项断言）` : ''}`)
   } catch (e) {
@@ -228,28 +268,48 @@ else {
   }
 }
 
-// ---- 4f. 链接完整性（SKILL.md 入口）----
+// ---- 4f. 链接完整性（skills/ 下全部 Markdown）----
 // 同步上游时最容易留下的伤是断链：整树 checkout 会保留已删文件，references 被裁掉后
-// 正文里的相对链接就指向空气。只扫 skills/*/SKILL.md —— 那是 agent 真正读到的入口，
-// 且实测该集合当前 0 断链，可以当基线。references/ 下方的示例链接（anthropic-best-practices.md
-// 里指向虚构的 FORMS.md / OOXML.md）是上游正文内容，不在此列，也不该改。
+// 正文里的相对链接就指向空气。2026-11-29 之前只扫 skills/*/SKILL.md（18 条），
+// 而 agent 真正会顺着读下去的 references/ 一条都没测。
+// 扫全仓前必须先剥掉**围栏代码块**与**行内 code span**：anthropic-best-practices.md 里
+// 那些 FORMS.md / OOXML.md 是示例目录树的正文，剥掉后全仓实测 0 断链（不剥会 15 条假红）。
+// 围栏要按「长度配对」剥：示例里常出现 ```` 包住 ``` 的嵌套写法，简单的非贪婪配对会配错。
+function stripCode(text) {
+  const kept = []
+  let fence = null
+  for (const line of text.split('\n')) {
+    const m = /^[ \t]*(`{3,}|~{3,})/.exec(line)
+    if (fence) {
+      if (m && m[1][0] === fence.ch && m[1].length >= fence.n && /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.test(line)) fence = null
+      continue
+    }
+    if (m) { fence = { ch: m[1][0], n: m[1].length }; continue }
+    kept.push(line)
+  }
+  return kept.join('\n').replace(/`[^`\n]*`/g, '')
+}
 let linkChecked = 0
+let linkFiles = 0
 const brokenLinks = []
-for (const d of dirs) {
-  const entry = join(skillsDir, d, 'SKILL.md')
-  if (!existsSync(entry)) continue
-  const text = readFileSync(entry, 'utf8')
+for (const file of walk(skillsDir)) {
+  if (extname(file) !== '.md') continue
+  const text = stripCode(readFileSync(file, 'utf8'))
+  const rel = file.slice(root.length + 1).split('\\').join('/')
+  let found = false
   for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     let target = m[1]
     if (/^(?:https?:|mailto:|#)/.test(target)) continue
     target = target.split('#')[0]
     if (!target) continue
     linkChecked++
-    if (!existsSync(join(dirname(entry), target))) brokenLinks.push(`${d}/SKILL.md -> ${m[1]}`)
+    found = true
+    if (!existsSync(join(dirname(file), target))) brokenLinks.push(`${rel} -> ${m[1]}`)
   }
+  if (found) linkFiles++
 }
-if (brokenLinks.length) bad(`SKILL.md 相对链接断链：${brokenLinks.join('; ')}`)
-else ok(`链接完整性：${dirs.length} 个 SKILL.md 共 ${linkChecked} 条相对链接均可达`)
+if (brokenLinks.length) bad(`skills/ 下 Markdown 相对链接断链：${brokenLinks.join('; ')}`)
+else ok(`链接完整性：${linkFiles} 个 Markdown 文件共 ${linkChecked} 条相对链接均可达`)
 
 // ---- 输出 ----
 for (const p of passes) console.log(`PASS  ${p}`)
