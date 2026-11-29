@@ -64,6 +64,8 @@ for (const d of dirs) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1]
   if (!front) continue
   for (const m of front.matchAll(/^([A-Za-z][\w-]*):[ \t]*([|>][+-]?)[ \t]*$/gm)) blockScalars.push(`${d}: ${m[1]}: ${m[2]}`)
+  // 普通多行 plain scalar（`description: one line` + 缩进续行）同样会被解析器静默丢掉后半截。
+  for (const m of front.matchAll(/^([A-Za-z][\w-]*):.*\n([ \t]+\S[^\n]*)/gm)) blockScalars.push(`${d}: ${m[1]} 续行 "${m[2].trim().slice(0, 40)}"`)
 }
 if (blockScalars.length) bad(`frontmatter 使用块标量/多行值，提供者解析器只支持单行标量（会静默把 "|" 当值）：${blockScalars.join('; ')}`)
 else ok('frontmatter 字段：全部单行标量（与 lib/ 解析器契约一致）')
@@ -148,7 +150,8 @@ if (existsSync(stateFile)) {
 // "<homepage>…,  <license>…"，diff 里看不出、review 抓不到，直到有人手改那一块。
 // 规则：文件内容（EOL 归一后）必须等于 JSON.stringify(parsed, null, 2) + 换行。
 {
-  const pkgRaw = readFileSync(join(root, 'package.json'), 'utf8')
+  // 带 BOM 的文件 JSON.parse 能过，但逐字节比对必然不等——先剥 BOM 再比，避免把 BOM 误判成排版错误。
+  const pkgRaw = readFileSync(join(root, 'package.json'), 'utf8').replace(/^\uFEFF/, '')
   const canonical = `${JSON.stringify(pkg, null, 2)}\n`
   if (pkgRaw.replace(/\r\n/g, '\n') !== canonical) bad('package.json 排版不规范（应等于 JSON.stringify(…, null, 2)，常见成因：字段挤在同一行 / 多余缩进）')
   else ok('package.json：排版规范（2 空格缩进、一行一字段）')
@@ -281,9 +284,12 @@ function stripCode(text) {
   for (const line of text.split('\n')) {
     // CommonMark：围栏缩进 ≤3 空格；闭合围栏不允许带 info string，且长度不短于开启围栏。
     // 示例文件里 4 空格缩进的 ```bash 属于「围栏内的内容」，不能当围栏边界（否则整块被过早切断/漏掉）。
-    const open = /^ {0,3}(`{3,}|~{3,})([^`]*)\r?$/.exec(line)
+    // 引用块里的围栏（`> \`\`\``）在渲染上同样是代码块，先去掉引用前缀再判断。
+    // 缩进 ≥4 空格的行不当围栏：那是缩进代码块或列表续行，列表里嵌的链接是真实内容，误剥会吞掉真断链。
+    const probe = line.replace(/^(?:[ \t]*>[ \t]?)+/, '')
+    const open = /^ {0,3}(`{3,}|~{3,})([^`]*)\r?$/.exec(probe)
     if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(probe)
       if (close && close[1][0] === fence.ch && close[1].length >= fence.n) fence = null
       continue
     }
@@ -291,7 +297,12 @@ function stripCode(text) {
     kept.push(line)
   }
   // 未闭合的围栏会把文件剩余部分整段吞掉（断链就此静默逃检）——必须喊出来，不能默默算过。
-  return { body: kept.join('\n').replace(/`[^`\n]*`/g, ''), unclosed: fence !== null }
+  return { body: stripInlineCode(kept.join('\n')), unclosed: fence !== null }
+}
+// 行内 code span 的反引号可以成串（``a \`b\` c``），必须按「同长度反引号配对」剥；
+// 只按单个反引号配对时，双反引号 span 里的链接目标会被当成真链接扫（假红）。
+function stripInlineCode(text) {
+  return text.replace(/(`+)(?!`)([\s\S]*?)\1(?!`)/g, '')
 }
 let linkChecked = 0
 let linkFiles = 0
@@ -302,14 +313,15 @@ for (const file of walk(skillsDir)) {
   const { body: text, unclosed } = stripCode(readFileSync(file, 'utf8'))
   if (unclosed) warn(`${rel}: 存在未闭合的代码围栏，其后内容未参与链接检查`)
   let found = false
-  for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
-    let target = m[1]
+  // 目标可以写成 <带 空格.md>（CommonMark 允许），不加分支会把 "<my" 当成目标扫出必然断链。
+  for (const m of text.matchAll(/\[[^\]]*\]\((?:<([^>]*)>|([^)\s]+))\)/g)) {
+    let target = m[1] ?? m[2]
     if (/^(?:https?:|mailto:|#)/.test(target)) continue
     target = target.split('#')[0]
     if (!target) continue
     linkChecked++
     found = true
-    if (!existsSync(join(dirname(file), target))) brokenLinks.push(`${rel} -> ${m[1]}`)
+    if (!existsSync(join(dirname(file), target))) brokenLinks.push(`${rel} -> ${target}`)
   }
   if (found) linkFiles++
 }

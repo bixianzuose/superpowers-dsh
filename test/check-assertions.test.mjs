@@ -9,7 +9,8 @@
 // 断言它必须失败且失败信息指向那一处；并用「干净副本必须通过」当对照，
 // 防止「断言永远失败」式的假绿。
 //
-// Run: node --test test/
+// Run: node test/check-assertions.test.mjs
+// （node 24 上 `node --test test/` 会把目录当模块解析，报 Cannot find module …\test）
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cpSync, readFileSync } from 'node:fs'
@@ -81,6 +82,43 @@ test('links inside fenced code blocks are not treated as real links', async () =
     )
     const { code, output } = runCheck(root)
     assert.equal(code, 0, `fenced examples must be ignored, got:\n${output}`)
+  })
+})
+
+test('links inside double-backtick code spans are not treated as real links', async () => {
+  await withRepoCopy(async (root) => {
+    // 双反引号 span 里可以再写单反引号；只按单反引号配对会把 span 内容当正文扫。
+    await append(root, 'skills/writing-skills/references/anthropic-best-practices.md', '\n\n``use `inline` here, plus [x](imaginary-span.md)``\n')
+    const { code, output } = runCheck(root)
+    assert.equal(code, 0, `code-span content must be ignored, got:\n${output}`)
+  })
+})
+
+test('links inside blockquoted fences are not treated as real links', async () => {
+  await withRepoCopy(async (root) => {
+    await append(root, 'skills/writing-skills/references/anthropic-best-practices.md', '\n\n> ```markdown\n> [example](imaginary-quoted.md)\n> ```\n')
+    const { code, output } = runCheck(root)
+    assert.equal(code, 0, `quoted fences are code too, got:\n${output}`)
+  })
+})
+
+test('an angle-bracketed link target keeps its spaces and resolves', async () => {
+  await withRepoCopy(async (root) => {
+    await writeFile(join(root, 'skills/brainstorming/spaced target.md'), 'x\n', 'utf8')
+    await append(root, 'skills/brainstorming/SKILL.md', '\n\n[spaced](<spaced target.md>)\n')
+    const { code, output } = runCheck(root)
+    assert.equal(code, 0, `<target with spaces> must resolve, got:\n${output}`)
+  })
+})
+
+test('a plain multi-line frontmatter value fails (continuation lines are silently dropped)', async () => {
+  await withRepoCopy(async (root) => {
+    const file = 'skills/brainstorming/SKILL.md'
+    const text = read(root, file).replace(/^description:.*$/m, 'description: first line\n  continued here')
+    await writeFile(join(root, file), text, 'utf8')
+    const { code, output } = runCheck(root)
+    assert.equal(code, 1, 'continuation lines are dropped by the provider parser; they must fail the check')
+    assert.match(output, /续行|块标量/)
   })
 })
 
