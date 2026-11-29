@@ -291,16 +291,18 @@ task (or run by hand):
   skills baseline stated in the package description, canonical `package.json`
   formatting, script-list coverage, skill-script syntax, stray control
   characters, link integrity across every Markdown file under `skills/`
-  (fenced code blocks and inline code spans are stripped first), and the
+  (fenced code, blockquoted fences and inline code spans are stripped first;
+  `<targets with spaces>` are supported), and the
   provider contract regression test. Run it before and after any change; exit
   code 0 is the bar, and the maintenance task uses it as its TDD entry point.
 - `test/provider.test.mjs` — provider contract regression test (`node:test`, no
   dependencies): `list()` must cost frontmatter bytes rather than skill-body
   bytes, and `get()` must return the full body plus a directory resource base.
-- `test/check-assertions.test.mjs` — regression test for the self-check itself:
-  it copies the whole tree into a temp dir, applies one realistic breakage
-  (dangling link, multi-line frontmatter, a skill missing from a README, squashed
-  `package.json` lines), and asserts `check.mjs` fails and names that spot; a
+- `test/check-assertions.test.mjs` — regression test for the self-check itself
+  (12 cases): it copies the whole tree into a temp dir, applies one realistic
+  breakage (dangling link, a fake link inside a fence, a blockquoted fence or an
+  inline code span, multi-line frontmatter, a skill missing from a README,
+  squashed `package.json` lines), and asserts `check.mjs` fails and names that spot; a
   pristine copy must pass, so the assertions cannot degenerate into a
   false-positive machine. Run it by hand (`node test/check-assertions.test.mjs`);
   do not wire it into `check.mjs` — it copies the tree and runs the check itself,
