@@ -13,12 +13,14 @@
 // （node 24 上 `node --test test/` 会把目录当模块解析，报 Cannot find module …\test）
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, readFileSync } from 'node:fs'
+import { cpSync, readFileSync, readdirSync } from 'node:fs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join, dirname, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { gunzipSync } from 'node:zlib'
+import { readEntries, writeTar, gzipStable } from '../scripts/tar.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP = ['.git', 'node_modules', join('.maintenance', 'logs'), join('.maintenance', 'reports')]
@@ -153,6 +155,41 @@ for (const readme of ['README.md', 'README.en.md']) {
     })
   })
 }
+
+test('a version literal in a README that no longer matches package.json fails', async () => {
+  await withRepoCopy(async (root) => {
+    // 2026-12-06 实测：0.3.5 → 0.3.6 时 README 里 6 处硬编码版本号（tarball 文件名 4 处 +
+    // "不是本仓库的 X" 2 处）全部漂了，用户照着复制装到的是旧包。文档里的版本号没人管就会漂。
+    const text = read(root, 'README.md').replace(/superpowers-dsh-\d+\.\d+\.\d+\.tgz/, 'superpowers-dsh-9.9.9.tgz')
+    await writeFile(join(root, 'README.md'), text, 'utf8')
+    const { code, output } = runCheck(root)
+    assert.equal(code, 1, 'a stale version literal must fail')
+    assert.match(output, /9\.9\.9/, 'failure must name the stale literal')
+  })
+})
+
+test('a tarball whose entries are CRLF or lack an exec bit fails', async () => {
+  await withRepoCopy(async (root) => {
+    // 4c-2 的两种坏法都只在「解包之后」可见（git index 全是 LF、模式 100755 也对），
+    // 所以这里真的把包改坏：一个文本条目转回 CRLF、一个 shebang 脚本去掉可执行位。
+    const name = readdirSync(root).find((f) => /^superpowers-dsh-\d+\.\d+\.\d+\.tgz$/.test(f))
+    assert.ok(name, 'the repo must carry exactly one tarball to mutate')
+    const entries = readEntries(gunzipSync(readFileSync(join(root, name))))
+    const shell = entries.find((e) => e.body[0] === 0x23 && e.body[1] === 0x21)
+    const text = entries.find((e) => e.name.endsWith('.md'))
+    assert.ok(shell && text, 'fixture needs at least one shebang script and one Markdown entry')
+    const broken = entries.map((e) => {
+      if (e.name === text.name) return { ...e, body: Buffer.from(e.body.toString('utf8').replace(/\n/g, '\r\n')) }
+      if (e.name === shell.name) return { ...e, mode: 0o644 }
+      return e
+    })
+    await writeFile(join(root, name), gzipStable(writeTar(broken)))
+    const { code, output } = runCheck(root)
+    assert.equal(code, 1, 'a CRLF/non-executable tarball must fail')
+    assert.match(output, /CRLF/, 'failure must name the CRLF entries')
+    assert.match(output, /可执行位/, 'failure must name the missing exec bits')
+  })
+})
 
 test('package.json in non-canonical formatting fails, canonical formatting passes', async () => {
   await withRepoCopy(async (root) => {

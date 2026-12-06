@@ -6,6 +6,10 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { gunzipSync } from 'node:zlib'
+// tar 判据与 scripts/pack.mjs 共用一份：打包认为归一了、自检认为没归一这类漂移，
+// 只能靠两边同源消除。
+import { readEntries, isShellScript } from './tar.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const failures = []
@@ -69,6 +73,31 @@ for (const d of dirs) {
 }
 if (blockScalars.length) bad(`frontmatter 使用块标量/多行值，提供者解析器只支持单行标量（会静默把 "|" 当值）：${blockScalars.join('; ')}`)
 else ok('frontmatter 字段：全部单行标量（与 lib/ 解析器契约一致）')
+
+// ---- 1d. README 里出现的版本号必须等于 package.json ----
+// 2026-12-06 实测：README 里 6 处硬编码版本号（tarball 文件名示例 4 处、"不是本仓库的 X" 2 处）
+// 在 0.3.5 → 0.3.6 时全部漂了，用户照着复制装到的是旧包。版本号散落在文档里就会漂，
+// 漂了要有人当场发现——这条断言就是那个人。
+{
+  const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+  const drift = []
+  for (const readme of ['README.md', 'README.en.md']) {
+    const file = join(root, readme)
+    if (!existsSync(file)) continue
+    const text = readFileSync(file, 'utf8')
+    const patterns = [
+      /superpowers-dsh-(\d+\.\d+\.\d+)\.tgz/g,
+      /(?:不是本仓库的|not this repo's)\s*(\d+\.\d+\.\d+)/g
+    ]
+    for (const re of patterns) {
+      for (const m of text.matchAll(re)) {
+        if (m[1] !== version) drift.push(`${readme}: ${m[0]}`)
+      }
+    }
+  }
+  if (drift.length) bad(`README 里的版本号与 package.json ${version} 不一致：${drift.join('; ')}`)
+  else ok('README 版本引用：tarball 文件名与 npm 包版本说明均与 package.json 一致')
+}
 
 // ---- 2. 不变量：无命名空间前缀 / 无冲突标记 ----
 const scoped = ['skills', 'hooks']
@@ -164,6 +193,46 @@ if (tgzs.length === 0) bad('仓库缺少当前版本的 tarball（Release 附件
 else if (tgzs.length > 1) bad(`仓库内有 ${tgzs.length} 个 tarball，只应保留最新版：${tgzs.join(', ')}`)
 else if (!tgzs[0].includes(`-${pkg.version}.tgz`)) bad(`tarball ${tgzs[0]} 与 package.json 版本 ${pkg.version} 不一致`)
 else ok(`发布产物：${tgzs[0]}（仅此一份）`)
+
+// ---- 4c-2. 发布产物内容规约（EOL / 可执行位）----
+// 4c 只校验了 tarball 的文件名。2026-12-06 实测 superpowers-dsh-0.3.5.tgz 的内情：
+//   · 83 个条目 mode 全是 644，含 9 个 shell shebang 脚本 ⇒ POSIX 用户 `./task-brief` 直接 Permission denied
+//   · 73 个文本文件是 CRLF（打包机 core.autocrlf=true）⇒ sh 里 `if [ "$a" = "b" ]` 的比较值带 \r，恒假
+// 两种都是「发布物坏了、仓库里看不出来」的类型（git index 全是 LF、模式 100755 也对），
+// 只有解包检查才拦得住。打包走 scripts/pack.mjs（它在压缩后重写条目的 EOL 与权限）。
+if (tgzs.length === 1) {
+  const tgzPath = join(root, tgzs[0])
+  let entries = null
+  try { entries = readEntries(gunzipSync(readFileSync(tgzPath))) } catch (e) { bad(`${tgzs[0]} 解包失败: ${e.message}`) }
+  if (entries) {
+    const crlfInTgz = entries
+      .filter((e) => TEXT_EXT.has(extname(e.name)) && e.body.includes(0x0d))
+      .map((e) => e.name)
+    // 只对 shell 家族断言可执行位：它们是「可以直接 ./x 执行」的那一类（上游 100755）。
+    // node 脚本（hooks/session-start.mjs、check.mjs、render-graphs.js）一律按 `node x` 调用，
+    // 可执行位不影响使用，上游自己也保持 100644 —— 一起断言只会制造假红。
+    const noExec = entries
+      .filter((e) => isShellScript(e.body) && (e.mode & 0o111) === 0)
+      .map((e) => e.name)
+    if (crlfInTgz.length) bad(`${tgzs[0]} 内有 ${crlfInTgz.length} 个文本文件是 CRLF（打包前请用 scripts/pack.mjs，或在 POSIX 打包）：${crlfInTgz.slice(0, 6).join(', ')}${crlfInTgz.length > 6 ? ' …' : ''}`)
+    if (noExec.length) bad(`${tgzs[0]} 内 ${noExec.length} 个 shebang 脚本没有可执行位（mode 644）：${noExec.join(', ')}`)
+    if (!crlfInTgz.length && !noExec.length) ok(`打包内容：${entries.length} 个条目，文本全 LF、${entries.filter((e) => isShellScript(e.body)).length} 个 shell 脚本带可执行位`)
+  }
+}
+// 工作区 EOL 只告警：autocrlf=true 的老克隆在重新 checkout 前必然是 CRLF，不该让自检判死。
+{
+  const crlfWorktree = []
+  for (const f of walk(root)) {
+    const rel = f.slice(root.length + 1).split('\\').join('/')
+    if (rel.startsWith('.git/') || rel.startsWith('node_modules/')) continue
+    if (!TEXT_EXT.has(extname(f))) continue
+    if (readFileSync(f).includes(0x0d)) crlfWorktree.push(rel)
+  }
+  // 只是告警：发布物由 scripts/pack.mjs 归一为 LF，工作区 CRLF 不影响 tarball；
+  // 彻底归一要重新 checkout 全树，属于需要人拍板的动作，不在这里替用户做。
+  if (crlfWorktree.length) warn(`工作区有 ${crlfWorktree.length} 个文本文件是 CRLF（core.autocrlf=true 造成；tarball 由 scripts/pack.mjs 归一，不受影响）`)
+  else ok('工作区 EOL：全部文本文件为 LF')
+}
 // ---- 4d. 技能脚本可执行性 ----
 // 技能正文用 `bash scripts/<name>` 或裸路径调用这些 helper。Windows 上没有 shebang，
 // 且 PATH 里的 bash 可能是不含发行版的 WSL 桩，所以这里校验：能找到 Git Bash 就逐个做

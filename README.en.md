@@ -85,7 +85,7 @@ skills baseline v6.3.0). This fork is not published to npm, so the two are not
 in sync:
 
 ```sh
-# this installs LayneChai's 0.1.0, not this repo's 0.2.0
+# this installs LayneChai's 0.1.0, not this repo's 0.3.6
 dsh plugin --profile web add superpowers-dsh
 ```
 
@@ -106,8 +106,8 @@ dsh plugin --profile web add https://github.com/bixianzuose/superpowers-dsh.git
 ### Install from a tarball or a local folder
 
 ```sh
-# tarball (e.g. the repo-root asset superpowers-dsh-0.3.5.tgz)
-dsh plugin --profile web add C:\path\to\superpowers-dsh-0.3.5.tgz
+# tarball (e.g. the repo-root asset superpowers-dsh-0.3.6.tgz)
+dsh plugin --profile web add C:\path\to\superpowers-dsh-0.3.6.tgz
 
 # or the unpacked package folder (pnpm links it, so edits take effect on restart)
 dsh plugin --profile web add C:\path\to\superpowers-dsh
@@ -135,9 +135,12 @@ A successful install looks like this:
 Point `--profile` at whichever profile you run:
 
 ```sh
-dsh plugin --profile headless add superpowers-dsh
+dsh plugin --profile headless add https://github.com/bixianzuose/superpowers-dsh.git
 dsh --profile headless --dump-config
 ```
+
+(Do not use the bare package name: that installs LayneChai's 0.1.0 from npm,
+whose skills baseline is stuck at v6.3.0.)
 
 ### Uninstall
 
@@ -148,8 +151,8 @@ dsh plugin --profile web remove superpowers-dsh
 
 ### Notes
 
-- Installers in mainland China can set the npm mirror first — it makes `dsh
-  plugin add superpowers-dsh` fast:
+- Installers in mainland China can set the npm mirror to speed up package
+  downloads; it does not affect the GitHub form above:
   `npm config set registry https://registry.npmmirror.com`
 - A plugin installed from a folder or `file:` spec is linked, not copied:
   changes to that folder take effect after the next profile restart.
@@ -160,6 +163,7 @@ dsh plugin --profile web remove superpowers-dsh
 
 | This plugin | Skills baseline (upstream obra/superpowers) | DSH it targets | Notes |
 | --- | --- | --- | --- |
+| **0.3.6** (this repo, pending release) | v7.0.2 | DSH >= 0.2.0-rc.2 (desktop builds included) | Fixes the release artifact: on Windows the packed tarball shipped 73 text files as CRLF (shell scripts comparing `[ "$a" = "b" ]` see a trailing \r and take the wrong branch) and 9 shebang scripts without an executable bit (POSIX `./task-brief` fails with Permission denied). Adds `scripts/pack.mjs`, which normalizes EOL/mode after packing and flattens the gzip header so the artifact is reproducible, and moves the tar criteria into `scripts/tar.mjs` shared by the packer and the self-check; the self-check gains "tarball contents" and "version numbers quoted in the READMEs" assertions (18 → 20); repairs six drifted version literals in the READMEs and stops the headless example from pointing at LayneChai's 0.1.0 on npm |
 | **0.3.5** (this repo, released) | v7.0.2 | DSH >= 0.2.0-rc.2 (desktop builds included) | Repository upkeep only: fixes the skills baseline drift in the `package.json` description (it was stuck on v7.0.1), repairs the spliced English porting notes, and aligns the boundaries section with step 5 of the handbook (a tag must ship with a Release); the self-check gains "package description baseline" and "`SKILL.md` link integrity" assertions, and the leftover v0.3.3 release notes are removed |
 | **0.3.4** (this repo, released) | v7.0.2 | DSH >= 0.2.0-rc.2 (desktop builds included) | Aligns with upstream v7.0.2 (brainstorming tuning, harness bootstrap fixes, SDD helper fixes); the self-check gains a script-list coverage assertion (`sdd-repo` went unchecked) |
 | **0.3.3** (this repo, released) | v7.0.1 | DSH >= 0.2.0-rc.2 (desktop builds included) | Aligns with upstream v7.0.1 (writing-skills and subagent-driven-development split into references/); fixes stale files and one cross-skill broken link |
@@ -284,10 +288,12 @@ bash needed) emitting `hookSpecificOutput.additionalContext`.
 The repo carries its own maintenance loop, triggered weekly by a local scheduled
 task (or run by hand):
 
-- `scripts/check.mjs` — dependency-free self-check (18 assertions): skill tree
+- `scripts/check.mjs` — dependency-free self-check (20 assertions): skill tree
   integrity, README skill-table coverage (both languages), single-line-only
-  frontmatter scalars, leftover namespace prefixes, merge markers, hook
-  executability, package manifest, version/release-artifact consistency, the
+  frontmatter scalars, version numbers quoted in the READMEs, leftover namespace
+  prefixes, merge markers, hook executability, package manifest,
+  version/release-artifact consistency, the contents of the release tarball
+  (every text entry must be LF and every shebang script must be executable), the
   skills baseline stated in the package description, canonical `package.json`
   formatting, script-list coverage, skill-script syntax, stray control
   characters, link integrity across every Markdown file under `skills/`
@@ -295,14 +301,22 @@ task (or run by hand):
   `<targets with spaces>` are supported), and the
   provider contract regression test. Run it before and after any change; exit
   code 0 is the bar, and the maintenance task uses it as its TDD entry point.
+- `scripts/pack.mjs` — packages the release artifact: runs `npm pack`, then
+  rewrites the entries inside the tarball (text to LF, shell scripts to 0o755),
+  writes it back to the repo root and deletes older packages. **Use it instead of
+  a bare `npm pack` on a release week**: on Windows the bare command ships 73
+  text files as CRLF and 9 shebang scripts without an executable bit, and the
+  tarball-content assertion above rejects both. `--dry-run` reports without
+  writing.
 - `test/provider.test.mjs` — provider contract regression test (`node:test`, no
   dependencies): `list()` must cost frontmatter bytes rather than skill-body
   bytes, and `get()` must return the full body plus a directory resource base.
 - `test/check-assertions.test.mjs` — regression test for the self-check itself
-  (12 cases): it copies the whole tree into a temp dir, applies one realistic
+  (14 cases): it copies the whole tree into a temp dir, applies one realistic
   breakage (dangling link, a fake link inside a fence, a blockquoted fence or an
-  inline code span, multi-line frontmatter, a skill missing from a README,
-  squashed `package.json` lines), and asserts `check.mjs` fails and names that spot; a
+  inline code span, multi-line frontmatter, a skill missing from a README, a
+  drifted version literal in a README, CRLF or non-executable entries in the
+  tarball, squashed `package.json` lines), and asserts `check.mjs` fails and names that spot; a
   pristine copy must pass, so the assertions cannot degenerate into a
   false-positive machine. Run it by hand (`node test/check-assertions.test.mjs`);
   do not wire it into `check.mjs` — it copies the tree and runs the check itself,
@@ -328,7 +342,7 @@ pwsh -File scripts/weekly-maintenance.ps1
 
 Boundaries: the task works on branches and opens PRs only — it never pushes to
 main directly and never adds a runtime dependency. In a week with a version
-bump it walks the whole step-5 release chain (bump → `npm pack` → keep only the
+bump it walks the whole step-5 release chain (bump → `node scripts/pack.mjs` → keep only the
 newest tarball → tag + Release after the merge; **a tag without a Release is not
 allowed**); in a week without one it leaves the version and tags alone. After
 merging a new upstream tag, update the baseline in `.maintenance/state.md`.
