@@ -1,0 +1,15 @@
+fix(pack): 发布产物归一 EOL/权限并纳入自检（0.3.6）
+
+裸 npm pack 在 Windows 上打出坏包，且仓库里看不出来（git index 全是 LF、模式 100755 也对）：
+- 73 个文本文件是 CRLF ⇒ sh 下 `[ "$a" = "b" ]` 的比较值带 \r 恒假，技能脚本走错分支
+- 9 个 shell shebang 脚本 mode 644 ⇒ POSIX 上 `./task-brief` 直接 Permission denied
+  违背 state.md 重放规则第 5 条（可执行位与上游一致）
+
+- scripts/tar.mjs：ustar 子集读写 + 规约化判据，打包与自检共用一份
+- scripts/pack.mjs：npm pack → 归一 → 压平 gzip 头 → 写回并删旧包（同输入两次打包 SHA256 一致）
+- scripts/check.mjs：新增 4c-2「打包内容」、1d「README 版本引用」两项断言（18 → 20）
+- README 双语：修 6 处版本号漂移；headless 示例不再写裸包名（那是 npm 上 0.1.0）
+- weekly-task.md：第 4 步过期 tag 示例、第 5 步改指 node scripts/pack.mjs
+- test：新增 2 例（12 → 14），版本漂移与坏 tarball 都必须红
+
+check: 20 passed / 0 failed；meta-test: 14 pass / 0 fail

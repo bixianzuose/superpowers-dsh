@@ -44,8 +44,8 @@ issue：能复现的按第 3 步当 bug 处理；判断不了的加一条 `needs
 
 ```sh
 git fetch upstream --tags
-# 与 .maintenance/state.md 的基线 tag 比对
-git log --oneline v6.4.2..<最新 tag> -- skills
+# 与 .maintenance/state.md 的基线 tag 比对（基线 tag 以 state.md 为准，不要照抄这里的示例）
+git log --oneline <state.md 的基线 tag>..<最新 tag> -- skills
 ```
 
 - **没有新 tag** → 报告里写「上游无变化」，跳到第 5 步。
@@ -62,7 +62,7 @@ git log --oneline v6.4.2..<最新 tag> -- skills
 触发条件：本周发生了**上游对齐**（技能内容变化）或修了**影响使用的 bug**，且 `node scripts/check.mjs` 全绿。
 
 1. 升 `package.json` 版本号：技能基线上大版本走 minor 位，纯修复走 patch 位。
-2. `npm pack` 出新版本 tarball，并**删除仓库里除最新版以外的所有 `superpowers-dsh-*.tgz`**——仓库只保留当前版本一份。
+2. `node scripts/pack.mjs` 出新版本 tarball（**不要用裸 `npm pack`**：Windows 上它会打出 73 个 CRLF 文本文件、9 个 shebang 脚本无可执行位，4c-2 断言会红；pack.mjs 会归一这两项并压平 gzip 头，顺带**删除仓库里除最新版以外的所有 `superpowers-dsh-*.tgz`**——仓库只保留当前版本一份）。
 3. 同步 README 双语（技能基线、版本兼容表、tarball 名）与 `.maintenance/state.md`（基线 tag、发布版本、变更记录）。
 4. 走分支 + PR，PR 描述里写明将要发布的版本号。
 5. **合并后必须打 tag 并发布 Release**，让它出现在 Releases 列表里：

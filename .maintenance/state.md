@@ -4,8 +4,8 @@
 
 - 上游仓库：https://github.com/obra/superpowers
 - **已对齐的上游 tag：v7.0.2**（commit `22f0b46`）
-- 本仓库发布版本：**v0.3.5**（2026-11-22 发布）
-- `package.json` 版本：**0.3.5**
+- 本仓库发布版本：**v0.3.5**（2026-11-22 发布）；**v0.3.6** 已备版本，待合并后打 tag
+- `package.json` 版本：**0.3.6**
 - 建立基线：2026-10-02（2026-10-03 / 10-04 / 10-11 复核与推进）
 
 ## 对齐方式（重放规则）
@@ -35,3 +35,4 @@
 | 2026-10-04 | v6.4.2 | 0.2.1 | 上游无变化（`v6.4.2..upstream/main` = 0 提交）；同步发布事实：v0.2.1 已于 2026-10-03 发布，tag → `b56932a` |
 | 2026-11-22 | v7.0.2 | 0.3.5 | 上游无新 tag（`v7.0.2..upstream/main` = 0 提交）；本轮纯仓库维护走 patch 位：修 `package.json` description 的技能基线漂移（v7.0.1 → v7.0.2）、修 README 英文移植说明的拼接损坏、把边界段与手册第 5 步对齐（打 tag 必发 Release）、自检新增「包描述基线」与「`SKILL.md` 链接完整性」两项断言、删除 v0.3.3 遗留的 `.release-notes-033.md` |
 | 2026-11-29 | v7.0.2 | 0.3.5 | 上游无新 tag（`v7.0.2..upstream/main` = 0 提交），`skills/` 未动；本轮只加固自检与维护链路，**不升版、不打 tag**（改动全在 `scripts/` / `test/` / README，不在 `files` 打包面内，升版产物与 0.3.5 运行时内容一致）：`package.json` 挤行（`"homepage"…,  "license"…` 同行，JSON 合法故 14 项断言全绿）修好并补「规范化排版」断言；新增「README 技能表覆盖（双语）」「frontmatter 单行标量」断言；4f 链接完整性从只扫 `SKILL.md` 扩到 `skills/**/*.md`（剥离围栏与行内 code 后 7 文件 21 条全可达）；修 `node:test` 输出解析（实际是 `ℹ pass N`，原正则只认 TAP `# pass N`，断言数恒 undefined）；新增 `test/check-assertions.test.mjs` 当自检自身的回归测试；`weekly-maintenance.ps1` 的 prompt 去掉「不要自动发 Release」，与手册第 5 步对齐 |
+| 2026-12-06 | v7.0.2 | 0.3.6 | 上游无新 tag（`v7.0.2..upstream/main` = 0 提交，tip 仍是 `22f0b46`），`skills/` 未动；本轮修的是**发布产物本身**：Windows 上裸 `npm pack` 打出的 tarball 里 73 个文本文件是 CRLF（`sh` 下 `[ "$a" = "b" ]` 的比较值带 `\r` 恒假）、9 个 shebang 脚本是 644（POSIX 上 `./task-brief` 直接 Permission denied），与重放规则第 5 条「脚本可执行位 100755」相悖且自 0.3.0 起一直存在；新增 `scripts/pack.mjs`（npm pack → 归一 EOL/权限 → 压平 gzip 头 → 写回并删旧包，同一输入两次打包 SHA256 一致）与共享模块 `scripts/tar.mjs`（检查与打包共用同一份 tar 判据，避免各写一份再漂），自检新增「打包内容」「README 版本引用」两项断言（18 → 20 项）；修 README 双语 6 处硬编码版本号漂移，headless 安装示例不再写成裸包名（那是 npm 上 LayneChai 的 0.1.0 / 技能基线 v6.3.0），维护手册第 5 步改指 `node scripts/pack.mjs`、第 4 步示例 tag 去掉过期的 v6.4.2 |

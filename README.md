@@ -57,7 +57,7 @@ Agent 会自动完成安装（`dsh plugin --profile web add` → 重启 profile 
 npm 上的 `superpowers-dsh` 是**上游移植作者 LayneChai 发布的包**（0.1.0，技能基线 v6.3.0）。本 fork 未发布 npm 包，两者不同步：
 
 ```sh
-# 这条命令装到的是 LayneChai 的 0.1.0，不是本仓库的 0.2.0
+# 这条命令装到的是 LayneChai 的 0.1.0，不是本仓库的 0.3.6
 dsh plugin --profile web add superpowers-dsh
 ```
 
@@ -77,8 +77,8 @@ dsh plugin --profile web add https://github.com/bixianzuose/superpowers-dsh.git
 ### 从 tarball 或本地文件夹安装
 
 ```sh
-# tarball（例如仓库根目录的 superpowers-dsh-0.3.5.tgz）
-dsh plugin --profile web add C:\路径\to\superpowers-dsh-0.3.5.tgz
+# tarball（例如仓库根目录的 superpowers-dsh-0.3.6.tgz）
+dsh plugin --profile web add C:\路径\to\superpowers-dsh-0.3.6.tgz
 
 # 或解压后的插件文件夹（pnpm 以链接方式安装，改完重启即生效）
 dsh plugin --profile web add C:\路径\to\superpowers-dsh
@@ -105,9 +105,11 @@ dsh --profile web --dump-config     # 必须出现 `superpowers-dsh` 行
 把 `--profile` 指向你实际运行的 profile：
 
 ```sh
-dsh plugin --profile headless add superpowers-dsh
+dsh plugin --profile headless add https://github.com/bixianzuose/superpowers-dsh.git
 dsh --profile headless --dump-config
 ```
+
+（别写成裸包名：那样装的是 npm 上 LayneChai 的 0.1.0，技能基线停在 v6.3.0。）
 
 ### 卸载
 
@@ -118,8 +120,9 @@ dsh plugin --profile web remove superpowers-dsh
 
 ### 注意事项
 
-- 国内用户可以先把 npm 镜像设为 npmmirror，让 `dsh plugin add
-  superpowers-dsh` 更快：`npm config set registry https://registry.npmmirror.com`
+- 国内用户可以把 npm 镜像设为 npmmirror 加快下载（只影响包下载速度；
+  用 GitHub 形式安装时拉的是仓库，与镜像无关）：
+  `npm config set registry https://registry.npmmirror.com`
 - 从文件夹或 `file:` 规格安装的插件是链接安装（不是复制）：修改该文件夹后，
   下次重启 profile 生效
 - 使用者**不需要 npm 账号，也不需要 2FA**——安装只是普通的包下载
@@ -128,6 +131,7 @@ dsh plugin --profile web remove superpowers-dsh
 
 | 本插件 | 技能基线（上游 obra/superpowers） | 面向的 DSH | 说明 |
 | --- | --- | --- | --- |
+| **0.3.6**（本仓库，待发布） | v7.0.2 | DSH ≥ 0.2.0-rc.2（含 Desktop 版） | 修发布产物：Windows 上打出的 tarball 有 73 个文本文件是 CRLF（shell 脚本里 `[ "$a" = "b" ]` 的比较值带 \r 恒假）、9 个 shebang 脚本没有可执行位（POSIX `./task-brief` 直接 Permission denied）；新增 `scripts/pack.mjs` 在打包后归一 EOL/权限并压平 gzip 头（产物可复现），tar 判据收进 `scripts/tar.mjs` 供打包与自检共用；自检新增「打包内容」与「README 版本引用」两项断言（18 → 20 项）；修 README 里 6 处硬编码版本号漂移，headless 安装示例不再指向 npm 上 LayneChai 的 0.1.0 |
 | **0.3.5**（本仓库，已发布） | v7.0.2 | DSH ≥ 0.2.0-rc.2（含 Desktop 版） | 纯仓库维护：修 `package.json` description 的技能基线漂移（曾停在 v7.0.1）、修 README 英文移植说明的拼接损坏、边界段与手册第 5 步对齐（打了 tag 必须发 Release）；自检新增「包描述基线」与「`SKILL.md` 链接完整性」两项断言，删除 v0.3.3 遗留的发布说明 |
 | **0.3.4**（本仓库，已发布） | v7.0.2 | DSH ≥ 0.2.0-rc.2（含 Desktop 版） | 对齐上游 v7.0.2（`brainstorming` 调优、harness 引导修复、SDD helper 修复）；自检新增「脚本清单覆盖率」断言（上游新增 `sdd-repo` 曾被漏检） |
 | **0.3.3**（本仓库，已发布） | v7.0.1 | DSH ≥ 0.2.0-rc.2（含 Desktop 版） | 对齐上游 v7.0.1（writing-skills 与 subagent-driven-development 拆进 references/）；修复整体同步漏删的旧路径文件与一处跨技能断链 |
@@ -232,10 +236,11 @@ dsh plugin --profile <你的 profile> add @deepseek-ai/dsh-hooks-claude-code@0.2
 
 本仓库自带一套自维护流程，每周由本机计划任务触发一次，也可以手动跑：
 
-- `scripts/check.mjs` —— 零依赖自检（18 项）：技能树完整性、README 技能表覆盖（双语各一遍）、frontmatter 只含单行标量、命名空间前缀残留、冲突标记、hook 可执行性、包清单、版本与发布产物一致性、包描述里的技能基线、`package.json` 规范化排版、脚本清单覆盖率、技能脚本语法、文本控制字符、`skills/` 下全部 Markdown 的链接完整性（剥掉围栏代码块、引用块围栏与行内 code span 后再扫，含 `<带 空格.md>` 目标）、提供者契约回归测试。
+- `scripts/check.mjs` —— 零依赖自检（20 项）：技能树完整性、README 技能表覆盖（双语各一遍）、frontmatter 只含单行标量、命名空间前缀残留、冲突标记、hook 可执行性、包清单、版本与发布产物一致性、包描述里的技能基线、`package.json` 规范化排版、脚本清单覆盖率、技能脚本语法、文本控制字符、`skills/` 下全部 Markdown 的链接完整性（剥掉围栏代码块、引用块围栏与行内 code span 后再扫，含 `<带 空格.md>` 目标）、提供者契约回归测试。
   改动前后都该跑，退出码 0 才算过（维护任务把它当作 TDD 的测试入口）。
+- `scripts/pack.mjs` —— 打包发布产物：`npm pack` 之后在压缩包里重写条目（文本转 LF、shell 脚本补 0o755），再写回仓库根目录并删掉旧包。**发布周用它代替裸 `npm pack`**，否则 Windows 上打出的包 73 个文本文件是 CRLF、9 个 shebang 脚本没有可执行位（4c-2 断言会拦下这两种）。`--dry-run` 只报告不落盘。
 - `test/provider.test.mjs` —— 提供者契约回归测试（`node:test`，无依赖）：`list()` 必须按 frontmatter 大小计费而不是技能正文大小，`get()` 必须返回完整正文与目录资源基。
-- `test/check-assertions.test.mjs` —— 自检自身的回归测试（12 例）：把整棵树复制到临时目录、施加一处真实会发生的坏改动（断链、围栏/引用围栏/行内 code span 里的假链接、多行 frontmatter、README 漏登记技能、`package.json` 挤行），断言 `check.mjs` 必须失败并指向那一处；并用「干净副本必须通过」当对照，防止断言退化成误报机器。手动跑：`node test/check-assertions.test.mjs`——**不要挂进 check.mjs**，它自己会复制整树再跑 check，挂进去就递归了。
+- `test/check-assertions.test.mjs` —— 自检自身的回归测试（14 例）：把整棵树复制到临时目录、施加一处真实会发生的坏改动（断链、围栏/引用围栏/行内 code span 里的假链接、多行 frontmatter、README 漏登记技能、README 里硬编码版本号漂移、tarball 条目变回 CRLF 或丢可执行位、`package.json` 挤行），断言 `check.mjs` 必须失败并指向那一处；并用「干净副本必须通过」当对照，防止断言退化成误报机器。手动跑：`node test/check-assertions.test.mjs`——**不要挂进 check.mjs**，它自己会复制整树再跑 check，挂进去就递归了。
 - `.maintenance/weekly-task.md` —— 维护手册，执行 agent 的唯一依据：体检 → 处理 PR/issue → 修 bug → 与上游对齐 → 出报告。
 - `.maintenance/state.md` —— 上游对齐基线（当前 v7.0.2），维护任务据此判断有没有增量。
 - `scripts/weekly-maintenance.ps1` —— 驱动脚本，用 headless dsh 跑维护手册；日志落 `.maintenance/logs/`（已 gitignore），
@@ -250,7 +255,7 @@ pwsh -File scripts/weekly-maintenance.ps1
 ```
 
 边界：维护任务只在分支上动手并开 PR，**不直接 push main、不引入运行时依赖**。
-版本更新的周按手册第 5 步走完整条发布链（升版本 → `npm pack` → 仓库只留最新 tgz → 合并后打 tag + 发 Release，
+版本更新的周按手册第 5 步走完整条发布链（升版本 → `node scripts/pack.mjs` → 仓库只留最新 tgz → 合并后打 tag + 发 Release，
 **打了 tag 必须发 Release**）；没有版本更新的周不动版本号、不打 tag。合并上游新 tag 后更新 `.maintenance/state.md` 的基线。
 
 ## 与上游同步
