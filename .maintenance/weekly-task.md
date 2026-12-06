@@ -77,6 +77,9 @@ git log --oneline <state.md 的基线 tag>..<最新 tag> -- skills
    前提：`package.json` 版本 == tag，且 check 全绿。
 6. 发布后把相关 profile 的依赖指到新 tag：
    `dsh plugin --profile <p> add github:bixianzuose/superpowers-dsh#vX.Y.Z`
+   **`desktop` profile 用这条命令改不动**（2026-12-06 实测：`error: profile "desktop" is managed
+   exclusively by the Electron application`）——它由桌面端独占管理，得在 DSH 的插件页里升级。
+   能在 CLI 侧改的只有 `spdsh-maint` / `spdsh-test` 这类自建 profile。
 
 **没有版本更新的一周**：不改版本号、不打 tag、不发包。
 
